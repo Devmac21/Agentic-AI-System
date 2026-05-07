@@ -1,0 +1,11 @@
+# Stability: constrain resource-heavy defaults (crash-prone uploads / rerun storms).
+[server]
+maxUploadSize = 180
+enableXsrfProtection = true
+
+[runner]
+magicEnabled = false
+fastReruns = false
+
+[browser]
+gatherUsageStats = false

@@ -1,0 +1,15 @@
+{
+  "label": "Retrieval hardening + UI eval strip (illustrative)",
+  "before": {
+    "faithfulness": 0.72,
+    "answer_relevance": 0.61,
+    "retrieval_recall": 0.55,
+    "hallucination_risk": 0.28
+  },
+  "after": {
+    "faithfulness": 0.88,
+    "answer_relevance": 0.76,
+    "retrieval_recall": 0.71,
+    "hallucination_risk": 0.12
+  }
+}

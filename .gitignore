@@ -1,0 +1,32 @@
+# Byte-compiled / cache
+__pycache__/
+*.py[cod]
+*.pyd
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Local data & indexes (generated at runtime)
+data/*.db
+data/*.index
+data/*.jsonl
+data/*.order.json
+
+# Environment
+.env
+
+# Models / large downloads (optional: comment out if you want to cache in repo)
+# .cache/
+
+# IDE
+.idea/
+.vscode/
+
+# OS
+.DS_Store
+Thumbs.db

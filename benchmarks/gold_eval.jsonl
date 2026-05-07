@@ -1,0 +1,4 @@
+{"query": "What is the capital of France?", "context": "France is a country in Western Europe. Its capital city is Paris, located on the Seine.", "answer": "The capital of France is Paris [1]."}
+{"query": "Name two risks mentioned in the memo.", "context": "Risks: (1) Supply chain disruption in Q2. (2) FX volatility vs the dollar.", "answer": "The memo cites supply chain disruption and FX volatility as risks [1][2]."}
+{"query": "Does the report recommend selling the Uber stock position?", "context": "Uber reported gross bookings growth. The report is informational and contains no buy or sell recommendations.", "answer": "No — the context states there are no buy or sell recommendations."}
+{"query": "Summarize the labeling protocol in one sentence.", "context": "Annotators agreed on tumor regions using consensus masks; disagreements were escalated to a senior radiologist.", "answer": "Labels used consensus masks with senior review for disagreements."}
