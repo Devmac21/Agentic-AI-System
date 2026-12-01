@@ -66,7 +66,8 @@ class HybridRetriever:
         if not metadata_filter:
             return True
         if "document_id" in metadata_filter:
-            return ch.document_id == str(metadata_filter["document_id"])
+            if ch.document_id != str(metadata_filter["document_id"]):
+                return False
         allowed = metadata_filter.get("document_id__in")
         if allowed is not None:
             allow_set = {str(x) for x in allowed}

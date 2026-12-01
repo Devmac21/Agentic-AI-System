@@ -18,14 +18,48 @@ _COMPARISON_INTENT = re.compile(
     r"across\s+all\s+three\b|"
     r"between\s+(the\s+)?(docs?|documents?)|each\s+document|every\s+document|all\s+three\b|"
     r"all\s+(my\s+)?uploaded|multi[- ]?document|multi[- ]?source|versus|\bvs\.?\b|"
-    r"relative\s+to\s+each\s+other|similarities\s+and\s+differences)\b",
+    r"relative\s+to\s+each\s+other|similarities\s+and\s+differences|"
+    r"(similarity|similarities)\s+(between|among|of)|in\s+common|"
+    # "how similar are these docs", "how do the two files differ"
+    r"(similar|similarity|similarities|differ|differs|difference|differences)\b[^.?!]{0,60}?"
+    r"\b(docs|documents|files|sources|papers|reports|pdfs|both|them|these|those|two)|"
+    # "are these documents similar", "how do they differ"
+    r"(docs|documents|files|sources|papers|reports|pdfs|both|they|two)\b[^.?!]{0,60}?"
+    r"\b(similar|similarity|similarities|alike|differ|difference|differences)|"
+    # "what's common between them", "what's the same in both"
+    r"common\s+(between|to|among)\s+(them|these|those|both|the\s+two)|"
+    r"same\s+(in|between|across)\s+(both|them|these|those|the\s+two)|"
+    # "find the overlap in the two files" (not "the overlap period in the contract")
+    r"overlap(s|ping)?\b[^.?!]{0,40}?\b(docs|documents|files|sources|papers|reports|pdfs|both|them)|"
+    # two file names: "are a.pdf and b.pdf similar?"
+    r"\.(pdf|txt|md)\b[^?!]{0,60}?\b(similar|similarity|similarities|alike|differ|differences)|"
+    # "find me similarity between the 2 projects"
+    r"(similar|similarity|similarities|differences?)\b[^.?!]{0,60}?\b(projects?|2|both)|"
+    # a bare one-word question: "similarity?"
+    r"(?<![\s\S])\s*(similarity|similarities|differences|overlap)(?=\W*$))\b",
     re.IGNORECASE,
 )
 
 
 def detect_cross_document_query(query: str) -> bool:
     """Heuristic: user wants balanced coverage across indexed sources."""
+    # Tolerate common misspellings: "similarites", "similiarities", "similarties".
+    query = re.sub(
+        r"\bsim+[il]+a+r+i*t+(?:ie|e|i)?(?:s|y)\b", "similarities", query, flags=re.IGNORECASE
+    )
     return bool(_COMPARISON_INTENT.search(query))
+
+
+_ALL_DOCUMENTS = re.compile(
+    r"\b(all|every|each)\b(\s+(of\s+)?(the|my|these|those|uploaded|indexed|\d+|three|four|five|six))*"
+    r"\s+(docs?|documents?|files?|sources?|papers?|reports?|pdfs?|uploads?)\b",
+    re.IGNORECASE,
+)
+
+
+def detect_all_documents_query(query: str) -> bool:
+    """The user asked about every source, so relevance scoping must not drop any."""
+    return bool(_ALL_DOCUMENTS.search(query))
 
 
 def unique_document_count(store: FaissVectorStore) -> int:
@@ -47,6 +81,7 @@ def backfill_sources_missing_from_pool(
     *,
     per_doc_k: int = 6,
     restrict_to_document_ids: Optional[set[str]] = None,
+    base_filter: Optional[dict] = None,
 ) -> List[RetrievedPassage]:
     """
     If global fusion never surfaced chunks for a corpus document (common for OCR/noisy PDFs),
@@ -65,7 +100,7 @@ def backfill_sources_missing_from_pool(
         # Targeted hybrid search within one document
         extra = hybrid.retrieve(
             query,
-            metadata_filter={"document_id": did},
+            metadata_filter={**(base_filter or {}), "document_id": did},
             top_k_dense=max(20, per_doc_k * 4),
             top_k_bm25=max(20, per_doc_k * 4),
             final_top_k=per_doc_k,
@@ -81,6 +116,7 @@ def ensure_minimum_chunks_per_document(
     *,
     min_chunks: int,
     restrict_to_document_ids: Optional[set[str]] = None,
+    base_filter: Optional[dict] = None,
 ) -> tuple[List[RetrievedPassage], Dict[str, Any]]:
     """
     Hierarchical-style floor: each indexed source contributes at least ``min_chunks``
@@ -108,7 +144,7 @@ def ensure_minimum_chunks_per_document(
             need = min_chunks - counts.get(did, 0)
             extra = hybrid.retrieve(
                 query,
-                metadata_filter={"document_id": did},
+                metadata_filter={**(base_filter or {}), "document_id": did},
                 top_k_dense=55,
                 top_k_bm25=55,
                 final_top_k=max(need + 6, 10),

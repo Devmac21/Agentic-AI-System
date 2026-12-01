@@ -14,8 +14,25 @@ class ParsedDocument:
     ocr_used: bool = False
 
 
+SUPPORTED_SUFFIXES = (".pdf", ".txt", ".md")
+
+
+class IngestionError(ValueError):
+    """The uploaded file cannot be indexed; the message is safe to show the user."""
+
+
 def read_text_file(path: Path) -> ParsedDocument:
-    text = path.read_text(encoding="utf-8", errors="replace")
+    raw = path.read_bytes()
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        text = raw.decode("utf-16", errors="replace")
+    elif b"\x00" in raw:
+        raise IngestionError("This does not look like a text file.")
+    else:
+        try:
+            text = raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            # Common for files saved by older Windows programs.
+            text = raw.decode("cp1252", errors="replace")
     return ParsedDocument(text=text, title=path.stem)
 
 

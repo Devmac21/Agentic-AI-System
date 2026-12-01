@@ -7,6 +7,7 @@ from fastapi import APIRouter
 from agents.retrieval_agent import RetrievalAgent
 from backend.app.deps import get_hybrid, get_vector_store
 from backend.app.schemas import QueryRequest
+from retrieval.exclusion import excluded_document_ids
 router = APIRouter(tags=["query"])
 
 
@@ -21,6 +22,27 @@ async def refresh_retriever() -> dict:
     get_hybrid().refresh()
     return {"status": "ok", "chunks": len(get_vector_store().chunks)}
 
+
+
+@router.get("/documents")
+async def list_documents() -> dict:
+    """What is currently indexed, so users can see that their uploads arrived."""
+    store = get_vector_store()
+    excluded = excluded_document_ids(store)
+    docs: dict = {}
+    for ch in store.chunks.values():
+        meta = ch.metadata or {}
+        entry = docs.setdefault(
+            ch.document_id,
+            {
+                "document_id": ch.document_id,
+                "name": meta.get("original_filename") or meta.get("title") or ch.document_id,
+                "chunks": 0,
+                "searchable": ch.document_id not in excluded,
+            },
+        )
+        entry["chunks"] += 1
+    return {"documents": list(docs.values())}
 
 
 @router.post("/query")

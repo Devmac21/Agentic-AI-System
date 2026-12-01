@@ -19,6 +19,7 @@ from retrieval.hybrid import HybridRetriever
 from retrieval.models import DocumentChunk, RetrievedPassage
 from retrieval.multi_doc import (
     backfill_sources_missing_from_pool,
+    detect_all_documents_query,
     detect_cross_document_query,
     ensure_minimum_chunks_per_document,
     quota_merge_after_rerank,
@@ -68,6 +69,7 @@ class RetrievalAgent:
             and s.auto_document_scoping
             and explicit_single is None
             and explicit_in is None
+            and not detect_all_documents_query(query)
         ):
             try:
                 scoped, scope_info = select_document_scope(
@@ -99,6 +101,16 @@ class RetrievalAgent:
                 )
 
         filter_arg: Optional[dict] = effective_filter if effective_filter else None
+        if base_filter:
+            # The per-document passes below must stay inside the caller's filter.
+            matching = {
+                c.document_id
+                for c in self._hybrid._store.chunks.values()
+                if HybridRetriever._allowed(c, base_filter)
+            }
+            restrict_corpora = (
+                matching if restrict_corpora is None else restrict_corpora & matching
+            )
 
         if comparison_mode is None:
             comparison_mode = n_docs >= 2 and detect_cross_document_query(query)
@@ -119,6 +131,7 @@ class RetrievalAgent:
                 passages,
                 per_doc_k=max(4, s.comparison_min_chunks_per_doc + 2),
                 restrict_to_document_ids=restrict_corpora,
+                base_filter=base_filter,
             )
             passages = round_robin_by_document(passages, s.comparison_balance_pool)
             passages, floor_diag = ensure_minimum_chunks_per_document(
@@ -127,6 +140,7 @@ class RetrievalAgent:
                 passages,
                 min_chunks=s.comparison_floor_chunks_per_source_pre_rerank,
                 restrict_to_document_ids=restrict_corpora,
+                base_filter=base_filter,
             )
             passages = round_robin_by_document(passages, s.comparison_balance_pool)
             diag["retrieval_mode"] = "multi_doc_balanced"
@@ -157,7 +171,11 @@ class RetrievalAgent:
         diag["comparison_mode"] = comparison_mode
 
         if use_expand and passages:
-            all_chunks = list(self._hybrid._store.chunks.values())
+            all_chunks = [
+                c
+                for c in self._hybrid._store.chunks.values()
+                if not filter_arg or HybridRetriever._allowed(c, filter_arg)
+            ]
             passages = expand_with_graph(passages, all_chunks)
             diag["graph_expand"] = True
         else:

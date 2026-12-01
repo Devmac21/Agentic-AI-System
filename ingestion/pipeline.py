@@ -7,7 +7,13 @@ from pathlib import Path
 from typing import Optional
 
 from ingestion.content_registry import ContentRegistry
-from ingestion.parsers import ParsedDocument, read_pdf, read_text_file
+from ingestion.parsers import (
+    SUPPORTED_SUFFIXES,
+    IngestionError,
+    ParsedDocument,
+    read_pdf,
+    read_text_file,
+)
 from retrieval.chunking import chunk_document, new_document_id
 from retrieval.models import DocumentChunk
 from retrieval.vector_store import FaissVectorStore
@@ -46,11 +52,25 @@ def ingest_file(
             reg.remove(content_sha256)
 
     suffix = path.suffix.lower()
+    if suffix not in SUPPORTED_SUFFIXES:
+        raise IngestionError("Unsupported file type. Upload a PDF, TXT or MD file.")
     parsed: ParsedDocument
     if suffix == ".pdf":
-        parsed = read_pdf(path, ocr_fallback=use_ocr)
+        try:
+            parsed = read_pdf(path, ocr_fallback=use_ocr)
+        except Exception as exc:
+            raise IngestionError(
+                "This PDF could not be read. It may be damaged or password protected."
+            ) from exc
     else:
         parsed = read_text_file(path)
+    if not parsed.text.strip():
+        hint = (
+            " If it is a scan, turn on 'OCR fallback' (needs Tesseract and Poppler installed)."
+            if suffix == ".pdf"
+            else ""
+        )
+        raise IngestionError("No readable text was found in this file." + hint)
 
     document_id = new_document_id()
     meta = dict(extra_metadata or {})

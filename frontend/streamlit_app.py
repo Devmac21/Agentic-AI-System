@@ -12,6 +12,7 @@ import os
 import re
 import statistics
 import sys
+import textwrap
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional
 
@@ -91,7 +92,8 @@ def passages_table_rows(passages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 def api_post(path: str, **kwargs: Any) -> Dict[str, Any]:
     url = f"{API_BASE.rstrip('/')}{path}"
-    with httpx.Client(timeout=300.0) as client:
+    # Generous: rate-limit retries on free models can take several minutes.
+    with httpx.Client(timeout=900.0) as client:
         r = client.post(url, **kwargs)
         if r.status_code >= 400:
             err_text = r.text
@@ -382,6 +384,90 @@ def render_before_after_panel() -> None:
         st.json(a)
 
 
+def index_files(ups: List[Any], title: str, ocr: bool) -> Dict[str, List[str]]:
+    """Send each file to the API and collect what succeeded and what did not."""
+    ok: List[str] = []
+    problems: List[str] = []
+    n_docs = len(ups)
+    with httpx.Client(timeout=900.0) as client:
+        for i, up in enumerate(ups):
+            stem = Path(up.name).stem
+            doc_title = f"{title.strip()} — {stem}" if title and title.strip() else stem
+            # Rebuild BM25 only on the final file — avoids ~N full-corpus spikes for N uploads.
+            defer_bm25 = bool(n_docs > 1 and i < n_docs - 1)
+            try:
+                r = client.post(
+                    f"{API_BASE.rstrip('/')}/upload",
+                    files={"file": (up.name, up.getvalue(), up.type or "application/octet-stream")},
+                    data={"title": doc_title, "use_ocr": ocr},
+                    params={"defer_hybrid_refresh": "true" if defer_bm25 else "false"},
+                )
+            except httpx.HTTPError as exc:
+                problems.append(
+                    f"{up.name}: could not reach the API ({type(exc).__name__}). "
+                    "Check that the 'Copilot API' window is running, then choose the file again."
+                )
+                continue
+            try:
+                j = r.json()
+            except ValueError:
+                j = {}
+            if r.status_code != 200:
+                problems.append(f"{up.name}: {j.get('message') or j.get('detail') or r.text}")
+            elif j.get("excluded_from_search"):
+                problems.append(
+                    f"{up.name}: indexed but NOT searchable because the name matches the "
+                    "resume/CV filter. Rename the file and choose it again."
+                )
+            else:
+                note = " (already indexed)" if j.get("deduplicated") else ""
+                ok.append(f"{up.name}: ready, {j.get('chunks', '?')} text sections{note}")
+        if problems:
+            # A failed last file would otherwise leave keyword search out of date.
+            try:
+                client.post(f"{API_BASE.rstrip('/')}/refresh-retriever")
+            except httpx.HTTPError:
+                pass
+    return {"ok": ok, "problems": problems}
+
+
+def render_upload_report() -> None:
+    report = st.session_state.get("upload_report")
+    if not report:
+        return
+    if report["ok"]:
+        st.success("\n\n".join(report["ok"]))
+    if report["problems"]:
+        st.error("\n\n".join(report["problems"]))
+
+
+def render_indexed_documents() -> None:
+    try:
+        with httpx.Client(timeout=10.0) as client:
+            docs = client.get(f"{API_BASE.rstrip('/')}/documents").raise_for_status().json()["documents"]
+    except Exception:
+        st.warning("Cannot reach the API. Wait a few seconds, then refresh this page.")
+        return
+    st.markdown(f"**Indexed documents: {len(docs)}**")
+    if not docs:
+        st.caption("Nothing indexed yet. Choose your files above.")
+    for d in docs:
+        note = "" if d["searchable"] else " — not searchable"
+        st.caption(f"• {d['name']} ({d['chunks']} sections){note}")
+
+
+def render_query_passages(res: Mapping[str, Any]) -> None:
+    st.subheader("Direct retrieval: matching passages (no AI answer)")
+    passages = res.get("passages") or []
+    if not passages:
+        st.info("No matching passages. Check that your files appear under 'Indexed documents'.")
+    for i, p in enumerate(passages, start=1):
+        meta = p.get("metadata") or {}
+        name = meta.get("original_filename") or meta.get("title") or meta.get("document_id")
+        st.markdown(f"**{i}. {name}**")
+        st.text(textwrap.fill(" ".join(str(p.get("text", "")).split()), width=100))
+
+
 def main() -> None:
     st.set_page_config(page_title="Research Copilot", layout="wide")
     st.title("Enterprise Research Copilot")
@@ -396,66 +482,27 @@ def main() -> None:
     with st.sidebar:
         st.header("Ingestion")
         st.caption(
-            "After indexing, uploads clear from the picker to reduce browser memory "
-            "(important for multi‑PDF uploads)."
+            "Choose your files and wait for them to appear under 'Indexed documents'."
         )
+        title = st.text_input(
+            "Optional title prefix (set before choosing files)",
+        )
+        ocr = st.checkbox("OCR fallback for scanned PDFs (set before choosing files)", value=False)
         ups = st.file_uploader(
-            "Upload document(s)",
+            "Upload document(s) — indexing starts automatically",
             type=["pdf", "txt", "md"],
             accept_multiple_files=True,
             key=f"doc_batch_{st.session_state.upload_widget_epoch}",
         )
-        title = st.text_input(
-            "Optional title prefix (each file gets: prefix + filename for metadata)",
-        )
-        ocr = st.checkbox("OCR fallback for scanned PDFs", value=False)
-        if ups and st.button("Index file(s)"):
-            lines: list[str] = []
-            ok = True
-            had_any_success = False
-            n_docs = len(ups)
-            for i, up in enumerate(ups):
-                stem = Path(up.name).stem
-                doc_title = f"{title.strip()} — {stem}" if title and title.strip() else stem
-                # Rebuild BM25 only on the final file — avoids ~N full-corpus spikes for N uploads.
-                defer_bm25 = bool(n_docs > 1 and i < n_docs - 1)
-                with httpx.Client(timeout=300.0) as client:
-                    files = {"file": (up.name, up.getvalue(), up.type or "application/octet-stream")}
-                    data = {"title": doc_title, "use_ocr": ocr}
-                    url = f"{API_BASE.rstrip('/')}/upload"
-                    r = client.post(
-                        url,
-                        files=files,
-                        data=data,
-                        params={"defer_hybrid_refresh": "true" if defer_bm25 else "false"},
-                    )
-                if r.status_code == 200:
-                    had_any_success = True
-                    j = r.json()
-                    dd = " [deduplicated — same file bytes as existing index]" if j.get(
-                        "deduplicated"
-                    ) else ""
-                    lines.append(
-                        f"OK {up.name}: {j.get('chunks', '?')} chunks (doc_id={j.get('document_id', '')[:12]}…){dd}"
-                    )
-                else:
-                    ok = False
-                    lines.append(f"FAIL {up.name}: {r.text}")
-            if had_any_success and not ok:
-                try:
-                    with httpx.Client(timeout=300.0) as fix:
-                        fix.post(f"{API_BASE.rstrip('/')}/refresh-retriever")
-                    lines.append(
-                        "(Recovered BM25 index after partial batch — run retrieval to verify.)"
-                    )
-                except Exception:
-                    lines.append("(Could not refresh BM25 after partial failure — try re-upload one file.)")
-            if ok:
-                st.session_state.upload_widget_epoch += 1
-                st.success("\n\n".join(lines))
-                st.rerun()
-            else:
-                st.error("\n\n".join(lines))
+        if ups:
+            # Index as soon as files are chosen: with a separate button it was easy to
+            # ask a question before anything had been indexed.
+            with st.spinner("Reading and indexing your files…"):
+                st.session_state.upload_report = index_files(ups, title, ocr)
+            st.session_state.upload_widget_epoch += 1
+            st.rerun()
+        render_upload_report()
+        render_indexed_documents()
 
         st.divider()
         web = st.checkbox("Enable web search tool in retrieval", value=False)
@@ -482,7 +529,10 @@ def main() -> None:
         q = st.text_area("Research question", height=120, key="research_q")
         col_a, col_b = st.columns(2)
         with col_a:
-            if st.button("Run multi-agent pipeline"):
+            run_pipeline = st.button("Run multi-agent pipeline")
+            if run_pipeline and not q.strip():
+                st.warning("Type a question in the box above, then click the button again.")
+            elif run_pipeline:
                 try:
                     body = {
                         "message": q,
@@ -494,10 +544,14 @@ def main() -> None:
                     st.session_state.session_id = res.get("session_id")
                     st.session_state.last = res
                     st.session_state.last_query = q
+                    st.session_state.view = "answer"
                 except Exception as e:
                     st.error(str(e))
         with col_b:
-            if st.button("Direct retrieval (/query)"):
+            run_query = st.button("Direct retrieval (/query)")
+            if run_query and not q.strip():
+                st.warning("Type a question in the box above, then click the button again.")
+            elif run_query:
                 try:
                     res = api_post(
                         "/query",
@@ -508,11 +562,16 @@ def main() -> None:
                         },
                     )
                     st.session_state.query_only = res
-                    st.session_state.last_query = q
+                    st.session_state.view = "query"
                 except Exception as e:
                     st.error(str(e))
 
-        if st.session_state.get("last"):
+        # Show only what the last button produced, so an older answer is not mistaken for it.
+        view = st.session_state.get("view")
+        if view == "query" and st.session_state.get("query_only"):
+            render_query_passages(st.session_state.query_only)
+
+        if view == "answer" and st.session_state.get("last"):
             res = st.session_state.last
             st.subheader("Answer")
             st.markdown(res.get("answer", ""))
@@ -559,10 +618,6 @@ def main() -> None:
                 st.dataframe(pd.DataFrame(dm), use_container_width=True)
             with st.expander("Full metrics (audit rows capped for UI)", expanded=False):
                 st.json(m_safe)
-
-        if st.session_state.get("query_only"):
-            st.subheader("Query-only passages")
-            st.json(st.session_state.query_only)
 
     with tab_eval:
         st.markdown(

@@ -57,6 +57,10 @@ class ReportAgent:
             },
         ]
         text, meta = await self._llm.complete(messages, temperature=0.3)
+        if not text.strip():
+            text = analysis.strip() or (
+                "The model returned an empty answer. Please wait a moment and ask again."
+            )
         final = format_citations_section(text, passages, cmap)
         meta["citation_map"] = {str(k): v for k, v in cmap.items()}
         return final, meta
