@@ -11,6 +11,13 @@ def test_detect_comparison_phrases():
         "Compare how professionalism is communicated across all three documents."
     )
     assert detect_cross_document_query("Contrast A and B across each document")
+    assert detect_cross_document_query(
+        "Do these two PDFs have similarities? Cite both documents."
+    )
+    assert detect_cross_document_query(
+        "Are NAS_Nov18_RSI_1page.pdf and NAS_HMM_project.pdf similar?"
+    )
+    assert detect_cross_document_query("What overlap exists between the two files?")
     assert not detect_cross_document_query("What is the revenue number for Q1?")
 
 
