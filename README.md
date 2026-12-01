@@ -59,22 +59,26 @@ flowchart LR
 
 ## Quickstart (local)
 
-1. **Python 3.11+** recommended.
+1. **Python 3.11+** recommended (3.12 works). On Debian/Ubuntu, install the venv module first if needed: `sudo apt install python3-venv` (or `python3.12-venv`).
 
-2. Create a virtual environment and install dependencies:
+2. Create a virtual environment and install dependencies (from the repo root):
 
    ```bash
-   cd "/path/to/Agentic AI System"
-   python -m venv .venv
-   .venv\Scripts\activate   # Windows
+   cd "/path/to/Agentic-AI-System"
+   python3 -m venv .venv
+   source .venv/bin/activate          # macOS / Linux
+   # .venv\Scripts\activate           # Windows
    pip install -r requirements.txt
    ```
 
 3. Copy environment template and create **`.env`** in the project root (same folder as `README.md`). The file is **gitignored** — never commit it.
 
    ```bash
-   copy .env.example .env   # Windows
+   cp .env.example .env               # macOS / Linux
+   # copy .env.example .env           # Windows
    ```
+
+   The defaults boot in **stub LLM mode** (no paid API key required). Leave `OPENAI_API_KEY` empty with the default `OPENAI_BASE_URL` to exercise the API/UI offline-style.
 
 ### API keys and providers (secrets)
 
@@ -82,18 +86,23 @@ flowchart LR
 - Variables: `OPENAI_API_KEY`, `OPENAI_BASE_URL` (OpenAI-compatible `/v1` base), and `CHAT_MODEL`. Examples for OpenAI, Ollama, Groq, and OpenRouter are in **`.env.example`** (placeholders only).
 - If a key was ever pasted somewhere unsafe, **rotate it** in the provider’s dashboard and update `.env` locally.
 - With **no key** and a non-localhost `OPENAI_BASE_URL`, the service uses deterministic **stub** LLM output (CI-friendly). Localhost URLs (e.g. Ollama) can use an empty key; see `configs/settings.py`.
+- Live chat quality needs a real provider key (or a local Ollama/LM Studio endpoint). Embeddings/reranking use local SentenceTransformers models and download on first use (no OpenAI billing).
 
-4. Run the API (project root must be on `PYTHONPATH`; running from the repo root is enough):
+4. Run the API from the **repo root** (so `backend` and sibling packages import cleanly):
 
    ```bash
    uvicorn backend.app.main:app --reload --host 0.0.0.0 --port 8000
    ```
 
-5. Run the UI:
+   Check: `curl http://127.0.0.1:8000/health` → `{"status":"ok"}`. Readiness (includes stub flag): `curl http://127.0.0.1:8000/ready`.
+
+5. Run the UI (second terminal, venv activated):
 
    ```bash
    streamlit run frontend/streamlit_app.py --server.port 8501
    ```
+
+   UI: `http://127.0.0.1:8501` (expects API at `http://127.0.0.1:8000`, override with `COPILOT_API_BASE`).
 
 6. Open docs: `http://127.0.0.1:8000/docs` (OpenAPI / Swagger).
 
