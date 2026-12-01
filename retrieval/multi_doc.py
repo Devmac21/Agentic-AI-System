@@ -16,9 +16,14 @@ _COMPARISON_INTENT = re.compile(
     r"\b(compare|comparison|comparing|contrast|"
     r"across\s+(all\s+)?(the\s+)?((three|four|five|several|multiple)\s+)?(docs?|documents?|sources?|files?)|"
     r"across\s+all\s+three\b|"
-    r"between\s+(the\s+)?(docs?|documents?)|each\s+document|every\s+document|all\s+three\b|"
+    r"between\s+(the\s+)?(docs?|documents?|pdfs?|files?)|each\s+document|every\s+document|all\s+three\b|"
     r"all\s+(my\s+)?uploaded|multi[- ]?document|multi[- ]?source|versus|\bvs\.?\b|"
-    r"relative\s+to\s+each\s+other|similarities\s+and\s+differences)\b",
+    r"relative\s+to\s+each\s+other|similarities\s+and\s+differences|"
+    # Common user phrasing: "are these two PDFs similar / have similarities / overlap"
+    r"similarit(?:y|ies)|similar\b|alike|overlap(?:s|ping)?|"
+    r"these\s+two\s+(pdfs?|docs?|documents?|files?|uploads?)|"
+    r"both\s+(pdfs?|docs?|documents?|files?|uploads?)|"
+    r"two\s+(uploaded\s+)?(pdfs?|docs?|documents?|files?))\b",
     re.IGNORECASE,
 )
 
