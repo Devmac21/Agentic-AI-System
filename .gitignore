@@ -30,3 +30,7 @@ data/*.order.json
 # OS
 .DS_Store
 Thumbs.db
+
+# Index backups and upload registry (contain document text / names)
+data/backup_*/
+data/content_registry.json

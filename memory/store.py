@@ -82,8 +82,10 @@ class MemoryStore:
     def get_messages(self, session_id: str, limit: int = 50) -> List[ChatMessage]:
         with self._connect() as c:
             cur = c.execute(
-                """SELECT role, content, ts FROM messages
-                   WHERE session_id = ? ORDER BY id ASC LIMIT ?""",
+                """SELECT role, content, ts FROM (
+                       SELECT id, role, content, ts FROM messages
+                       WHERE session_id = ? ORDER BY id DESC LIMIT ?
+                   ) ORDER BY id ASC""",
                 (session_id, limit),
             )
             rows = cur.fetchall()

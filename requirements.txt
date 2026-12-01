@@ -5,6 +5,8 @@ pydantic>=2.6,<3
 pydantic-settings>=2.2,<3
 httpx>=0.27,<0.29
 numpy>=1.26,<3
+# Newer pyarrow needs NumPy 2 and stops the embedding model from loading on NumPy 1.x.
+pyarrow>=15,<18
 faiss-cpu>=1.8,<1.11
 rank-bm25>=0.2.2,<0.3
 sentence-transformers>=3.0,<4

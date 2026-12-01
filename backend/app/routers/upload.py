@@ -5,11 +5,13 @@ from __future__ import annotations
 import tempfile
 from pathlib import Path
 
-from fastapi import APIRouter, File, Form, Query, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 
 from backend.app.deps import get_hybrid, get_vector_store
 from ingestion.content_registry import ContentRegistry
+from ingestion.parsers import IngestionError
 from ingestion.pipeline import ingest_file
+from retrieval.exclusion import excluded_document_ids
 
 router = APIRouter(tags=["upload"])
 
@@ -61,7 +63,10 @@ async def upload(
             "canonical_label": canon.get("canonical_label"),
             "canonical_source_id": content_sha256,
             "hybrid_refresh_deferred": defer_hybrid_refresh,
+            "excluded_from_search": doc_id in excluded_document_ids(store),
         }
         return out
+    except IngestionError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     finally:
         tmp_path.unlink(missing_ok=True)

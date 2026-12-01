@@ -6,6 +6,7 @@ even when multi-doc balancing would otherwise pull them in.
 
 from __future__ import annotations
 
+import re
 from typing import List
 
 from configs.settings import get_settings
@@ -30,6 +31,12 @@ def _label_haystack(meta: dict) -> str:
     return " ".join(parts).lower()
 
 
+def _matches(pattern: str, haystack: str) -> bool:
+    """Whole-word match, so "cv" hits "john_cv.pdf" but not "cvs_report" or "opencv"."""
+    plural = "s?" if len(pattern) > 2 else ""
+    return bool(re.search(rf"(?<![a-z]){re.escape(pattern)}{plural}(?![a-z])", haystack))
+
+
 def chunk_excluded_from_retrieval(chunk: DocumentChunk) -> bool:
     """True if this chunk's metadata matches a configured exclusion substring."""
     patterns = _exclude_patterns()
@@ -38,7 +45,7 @@ def chunk_excluded_from_retrieval(chunk: DocumentChunk) -> bool:
     hay = _label_haystack(chunk.metadata or {})
     if not hay.strip():
         return False
-    return any(p in hay for p in patterns)
+    return any(_matches(p, hay) for p in patterns)
 
 
 def excluded_document_ids(store: FaissVectorStore) -> set[str]:
